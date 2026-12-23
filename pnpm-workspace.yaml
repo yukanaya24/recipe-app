@@ -1,0 +1,7 @@
+# 公開から1日たっていない版は入れない(乗っ取られた直後の版を避ける)
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true
+# 配布元の信頼度が前の版より下がったパッケージは入れない
+trustPolicy: no-downgrade
+# npm以外の場所から取ってくる間接依存を禁止
+blockExoticSubdeps: true

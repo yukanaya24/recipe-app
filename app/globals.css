@@ -1,0 +1,135 @@
+@import "tailwindcss";
+@import "./fonts.css";
+
+/* デザインの決まりは docs/DESIGN.md。色と書体はここ以外で定義しない */
+@theme {
+  --color-*: initial;
+  --color-white: #ffffff;
+  /* 面の色。レシピとグループに1色ずつ付く */
+  --color-momo: #ffd3df;
+  --color-tamago: #ffeda3;
+  --color-melon: #c8f0d4;
+  --color-soda: #c9e8fb;
+  --color-budou: #e1d8fb;
+  --color-anzu: #ffddc2;
+  /* 役割の色 */
+  --color-ichigo: #ff9dbb; /* 主ボタン。文字はあずき */
+  --color-ichigo-press: #ff86aa;
+  --color-melon-deep: #7fd6a0; /* スイッチのオン */
+  --color-milk: #f6f1fa; /* 入力欄 */
+  --color-line: #eadff0; /* 区切り、スイッチのオフ */
+  --color-azuki: #452a52; /* 文字、線 */
+  --color-azuki-soft: #6f5579; /* 補足の文字 */
+  --color-berry: #c2285a; /* 公開中、削除。白地の文字だけに使う */
+
+  --font-display: "Mochiy Pop One", "Hiragino Maru Gothic ProN", "Noto Sans JP", sans-serif;
+  --font-body: ui-rounded, "Hiragino Maru Gothic ProN", "Zen Maru Gothic", "Noto Sans JP", sans-serif;
+
+  --radius-*: initial;
+  --radius-field: 20px;
+  --radius-panel: 26px;
+  --radius-pill: 999px;
+  --shadow-*: initial;
+}
+
+/* 型抜き。一覧で順番に使い、となり同士を同じ形にしない */
+@utility cut-maru {
+  border-radius: 50%;
+}
+@utility cut-kaku {
+  border-radius: 28%;
+}
+@utility cut-yama {
+  border-radius: 50% 50% 18% 18%;
+}
+@utility cut-shizuku {
+  border-radius: 18% 50% 18% 50%;
+}
+
+@utility frill {
+  height: 13px;
+  background:
+    radial-gradient(circle at 50% 0, currentColor 12.5px, transparent 13px) 50% 0 / 26px 13px repeat-x;
+}
+@utility frill-up {
+  background-image: radial-gradient(circle at 50% 100%, currentColor 12.5px, transparent 13px);
+}
+
+@utility mochi {
+  transition:
+    transform 160ms cubic-bezier(0.3, 1.8, 0.5, 1),
+    background-color 120ms;
+  &:active {
+    transform: scale(1.03, 0.94);
+  }
+}
+/* 保存や共有ができたとき、具材が1回だけ跳ねる */
+@utility hop {
+  animation: hop 520ms cubic-bezier(0.3, 0, 0.4, 1) both;
+}
+@keyframes hop {
+  0%,
+  100% {
+    transform: none;
+  }
+  20% {
+    transform: scale(1.08, 0.9);
+  }
+  55% {
+    transform: translateY(-26%) scale(0.96, 1.05);
+  }
+  85% {
+    transform: scale(1.05, 0.95);
+  }
+}
+
+@layer base {
+  html {
+    background: var(--color-white);
+    color: var(--color-azuki);
+    font-family: var(--font-body);
+    line-height: 1.7;
+    scroll-padding-bottom: 120px; /* 選んだ欄が、下に固定したメニューの裏に隠れないように */
+  }
+  body {
+    min-height: 100dvh;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 400;
+    line-height: 1.3;
+    word-break: auto-phrase;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  input,
+  textarea {
+    font-size: max(16px, 1em);
+  } /* iPhoneの自動拡大を防ぐ */
+  ::placeholder {
+    color: var(--color-azuki-soft);
+    opacity: 1;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-azuki);
+    outline-offset: 3px;
+  }
+}
+/* 動きを減らす設定の人には、どの指定よりも優先して止める */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    /* biome-ignore lint/complexity/noImportantStyles: 個別の指定に必ず勝たせるため */
+    animation-duration: 1ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 個別の指定に必ず勝たせるため */
+    transition-duration: 1ms !important;
+  }
+}
