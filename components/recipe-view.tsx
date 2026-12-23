@@ -34,6 +34,8 @@ export function RecipeView({
   // スマホでは料理名が白い面、PCでは色の面に乗る。同じ文字を2回書かないよう、色のほうを切り替える
   const face = { "--face": `var(--color-${recipe.color})` } as CSSProperties;
   const hopping: Mate[] = hop ? recipe.mates : [];
+  const rowMates = recipe.ingredients.map((row) => mateFor(row.name));
+  const hasRowMate = rowMates.some(Boolean);
   return (
     <main>
       <header style={face} className="lg:bg-(--face)">
@@ -99,16 +101,21 @@ export function RecipeView({
           {recipe.ingredients.length === 0 && <p className="text-azuki-soft">まだ書かれていません</p>}
           <ul>
             {recipe.ingredients.map((row, i) => {
-              const mate = mateFor(row.name);
+              const mate = rowMates[i];
               return (
                 <li
                   // biome-ignore lint/suspicious/noArrayIndexKey: 並びが変わらない、表示だけの行
                   key={i}
                   className="flex min-h-14 items-center gap-3 border-line border-b-2 py-1.5"
                 >
-                  {mate && <MateImage mate={mate} size={36} />}
+                  {mate ? (
+                    <MateImage mate={mate} size={36} />
+                  ) : (
+                    // 材料名の行頭をそろえるための、絵と同じ幅の空き
+                    hasRowMate && <span aria-hidden className="w-9 flex-none" />
+                  )}
                   <span className="min-w-0 flex-1 text-[17px] [overflow-wrap:anywhere]">{row.name}</span>
-                  <span className="max-w-[55%] text-right font-display text-[18px] [overflow-wrap:anywhere]">
+                  <span className="max-w-[55%] flex-none text-right font-display text-[18px] [overflow-wrap:anywhere]">
                     {row.amount}
                   </span>
                 </li>
