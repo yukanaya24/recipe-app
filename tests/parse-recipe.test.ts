@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { parseRecipe, splitIngredient, toMinutes } from "@/lib/import/parse-recipe";
+import { parseRecipe, splitIngredient, toMinutes, toText } from "@/lib/import/parse-recipe";
 
 const page = (ld: unknown) =>
   `<html><head><title>サイト名</title><meta property="og:title" content="肉じゃが &amp; 煮物"><script type="application/ld+json">${typeof ld === "string" ? ld : JSON.stringify(ld)}</script></head></html>`;
@@ -90,6 +90,39 @@ it("「…」が長く続く材料でもすぐ終わる", () => {
   expect(ingredients[0]).toEqual({ name: "塩", amount: "少々" });
   expect(one).toEqual([{ name: "…".repeat(100), amount: "" }]);
 });
+it("タグが重なりすぎたら、そこまでに読めた分だけを使う", () => {
+  const deep = (n: number) => `${"<b>".repeat(n)}中${"</b>".repeat(n)}`;
+  expect(toText(`前${deep(500)}後`)).toBe("前中後");
+  expect(toText(`前${deep(501)}後`)).toBe("前");
+  // 閉じていれば、何個並んでいても数えない
+  expect(toText("<p>あ</p><br><img>".repeat(2000)).split("\n")).toHaveLength(2000);
+
+  const ld = (name: string) =>
+    `<script type="application/ld+json">${JSON.stringify({ "@type": "Recipe", name })}</script>`;
+  expect(parseRecipe(`${ld("前")}${deep(501)}`).title).toBe("前");
+  expect(parseRecipe(`<title>題</title>${deep(501)}${ld("後")}`).title).toBe("題");
+});
+it("閉じないタグや合わない閉じタグが続く2MBのページでも、すぐ終わる", () => {
+  const fill = (tag: string, bytes: number) => tag.repeat(bytes / tag.length);
+  const MB = 1024 * 1024;
+  const bad = {
+    閉じない: fill("<b>", 2 * MB),
+    合わない閉じタグ: fill("</i>", 2 * MB),
+    両方: fill("<b>", MB) + fill("</i>", MB),
+    上限まで重ねてから合わない閉じタグ: "<b>".repeat(500) + fill("</i>", 2 * MB),
+    閉じないform: fill("<form>", 2 * MB),
+  };
+  for (const [label, html] of Object.entries(bad)) {
+    for (const [where, run] of [
+      ["ページ", () => parseRecipe(html)],
+      ["レシピの中", () => parseRecipe(page({ "@type": "Recipe", name: "煮物", recipeIngredient: [html] }))],
+    ] as const) {
+      const start = performance.now();
+      run();
+      expect(performance.now() - start, `${label} / ${where}`).toBeLessThan(2000);
+    }
+  }
+}, 30_000);
 it("分量と時間", () => {
   expect(splitIngredient("豚バラ肉 (薄切り) 200g")).toEqual({ name: "豚バラ肉 (薄切り)", amount: "200g" });
   expect(splitIngredient("砂糖 大さじ1と1/2")).toEqual({ name: "砂糖", amount: "大さじ1と1/2" });

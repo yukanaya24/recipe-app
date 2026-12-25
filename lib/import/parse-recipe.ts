@@ -1,4 +1,4 @@
-import { Parser } from "htmlparser2";
+import { type Handler, Parser } from "htmlparser2";
 
 export type RecipeDraft = {
   title: string;
@@ -17,20 +17,41 @@ const isType = (v: unknown, type: string): v is Json =>
   v !== null &&
   list((v as Json)["@type"]).some((t) => String(t).replace(/^.*[/:]/, "") === type);
 
-/** HTMLの断片を、改行を残したただの文字にする */
-export function toText(v: unknown): string {
-  if (typeof v !== "string" && typeof v !== "number") return "";
-  let out = "";
-  const p = new Parser(
+/** タグの重なりの上限。閉じないタグが大量に続くと、読む時間が急に増えるため */
+const MAX_DEPTH = 500;
+
+/** HTMLを読む。重なりが上限を超えたらそこでやめる(それまでに読めた分は handler に届いている) */
+function readHtml(html: string, handler: Partial<Handler>) {
+  let depth = 0;
+  const parser = new Parser(
     {
-      ontext: (t) => (out += t),
-      onopentagname: (n) => {
-        if (/^(br|p|li|div)$/.test(n)) out += "\n";
+      ...handler,
+      onopentag(name, attribs, implied) {
+        if (++depth > MAX_DEPTH) return parser.pause();
+        handler.onopentag?.(name, attribs, implied);
+      },
+      onclosetag(name, implied) {
+        depth--;
+        handler.onclosetag?.(name, implied);
       },
     },
     { decodeEntities: true },
   );
-  p.end(String(v));
+  parser.end(html);
+}
+
+/** HTMLの断片を、改行を残したただの文字にする */
+export function toText(v: unknown): string {
+  if (typeof v !== "string" && typeof v !== "number") return "";
+  let out = "";
+  readHtml(String(v), {
+    ontext: (t) => {
+      out += t;
+    },
+    onopentagname: (n) => {
+      if (/^(br|p|li|div)$/.test(n)) out += "\n";
+    },
+  });
   return out
     .replace(/[^\S\n]+/g, " ")
     .replace(/ *\n\s*/g, "\n")
@@ -90,7 +111,7 @@ export function parseRecipe(html: string): RecipeDraft {
     inTitle = false,
     title = "",
     ogTitle = "";
-  new Parser({
+  readHtml(html, {
     onopentag(name, a) {
       if (name === "script" && /^application\/ld\+json/i.test(a.type ?? "")) {
         inLd = true;
@@ -107,7 +128,7 @@ export function parseRecipe(html: string): RecipeDraft {
       if (name === "script") inLd = false;
       if (name === "title") inTitle = false;
     },
-  }).end(html);
+  });
 
   let recipe: Json | null = null;
   for (const s of scripts) {

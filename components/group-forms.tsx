@@ -1,6 +1,13 @@
 "use client";
 import { useActionState, useState, useTransition } from "react";
-import { createGroup, createInvite, deleteGroup, removeMember, updateGroup } from "@/app/groups/actions";
+import {
+  createGroup,
+  createInvite,
+  deleteGroup,
+  removeMember,
+  revokeInvites,
+  updateGroup,
+} from "@/app/groups/actions";
 import { CopyLink } from "@/components/copy-link";
 import { ColorPicker, MatePicker } from "@/components/pickers";
 import { Confirm, Sheet } from "@/components/sheet";
@@ -86,12 +93,20 @@ export function NewGroup() {
 }
 
 export function InviteButton({ groupId }: { groupId: string }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<"invite" | "revoke">();
+  const [revoked, setRevoked] = useState(false);
   const [token, setToken] = useState<string>();
   const [error, setError] = useState<string>();
   const [pending, start] = useTransition();
+  // もう一方のシートに切り替えたときも閉じた合図が届くので、いま開いているものだけを閉じる
+  const show = (next?: "invite" | "revoke") => {
+    setError(undefined);
+    setRevoked(false);
+    setOpen(next);
+  };
   function make() {
     setError(undefined);
+    setRevoked(false);
     start(async () => {
       const result = await createInvite(groupId).catch(() => ({
         error: "招待リンクをつくれませんでした。電波を確認して、もう一度お試しください",
@@ -100,13 +115,26 @@ export function InviteButton({ groupId }: { groupId: string }) {
       else setToken(result.token);
     });
   }
+  function revoke() {
+    setError(undefined);
+    start(async () => {
+      const result = await attempt(() => revokeInvites(groupId));
+      if (result.error) return setError(result.error);
+      setToken(undefined);
+      setRevoked(true);
+      setOpen("invite");
+    });
+  }
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={button.white}>
+      <button type="button" onClick={() => show("invite")} className={button.white}>
         招待
       </button>
-      <Sheet open={open} onClose={() => setOpen(false)} title="グループに招待">
-        <p>リンクを送った人が、このグループに参加できます。7日で使えなくなります。</p>
+      <Sheet open={open === "invite"} onClose={() => open === "invite" && show()} title="グループに招待">
+        <p>
+          リンクを知っている人は、7日間、何人でもこのグループに参加できます。だれかがグループから抜けると、それまでのリンクは使えなくなります。
+        </p>
+        {revoked && <p role="status">これまでの招待リンクをすべて無効にしました。</p>}
         <Problem text={error} />
         {token ? (
           <div className="rounded-panel bg-momo p-[18px]">
@@ -117,7 +145,25 @@ export function InviteButton({ groupId }: { groupId: string }) {
             {pending ? "お待ちください" : "招待リンクをつくる"}
           </button>
         )}
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => show("revoke")}
+          className={`${button.danger} self-center`}
+        >
+          招待リンクをすべて無効にする
+        </button>
       </Sheet>
+      <Confirm
+        open={open === "revoke"}
+        onClose={() => open === "revoke" && show("invite")}
+        title="招待リンクを無効にする"
+        body="これまでにつくった招待リンクが、すべて使えなくなります。もう参加している人は、そのまま残ります。元には戻せませんが、新しいリンクはいつでもつくれます。"
+        action="すべて無効にする"
+        pending={pending}
+        error={error}
+        onConfirm={revoke}
+      />
     </>
   );
 }

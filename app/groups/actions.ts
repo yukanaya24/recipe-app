@@ -56,28 +56,17 @@ export async function deleteGroup(id: string): Promise<Result> {
   redirect("/groups");
 }
 
-/** 退会(自分)と除名(オーナーが他の人を外す)。どちらができるかはRLSが決める */
+/** 退会(自分)と除名(オーナーが他の人を外す)。どちらができるかはRLSが決める。招待はDBが同時にすべて消す */
 export async function removeMember(groupId: string, userId: string): Promise<Result> {
   const me = await getUserId();
   if (!me) return { error: LOGIN_AGAIN };
   if (!idInput.safeParse(groupId).success || !idInput.safeParse(userId).success) return { error: FAILED };
-  const supabase = await createClient();
-  const { error, count } = await supabase
+  const { error, count } = await (await createClient())
     .from("group_members")
     .delete({ count: "exact" })
     .eq("group_id", groupId)
     .eq("user_id", userId);
   if (error || !count) return fail("member remove", error, FAILED);
-  if (userId !== me) {
-    // 外した人が、前に受け取った招待リンクで戻れないようにする
-    const { error: inviteError } = await supabase.from("group_invites").delete().eq("group_id", groupId);
-    if (inviteError)
-      return fail(
-        "invite revoke",
-        inviteError,
-        "メンバーは外しましたが、前の招待リンクが7日間使えるままです",
-      );
-  }
   revalidatePath("/", "layout");
   if (userId === me) redirect("/groups");
   return {};
@@ -93,10 +82,19 @@ export async function createInvite(groupId: string): Promise<{ error: string } |
       "invite create",
       error,
       isLimit(error)
-        ? "使える招待リンクが30件あります。前につくったリンクを送るか、期限(7日)が切れてからお試しください"
+        ? "使える招待リンクが30件あります。前につくったリンクを送るか、すべて無効にしてからお試しください"
         : message,
     );
   return { token: data as string };
+}
+
+/** 招待をすべて無効にする。消せるのはオーナーだけ(RLSが決める) */
+export async function revokeInvites(groupId: string): Promise<Result> {
+  if (!(await getUserId())) return { error: LOGIN_AGAIN };
+  const message = "招待リンクを無効にできませんでした。もう一度お試しください";
+  if (!idInput.safeParse(groupId).success) return { error: message };
+  const { error } = await (await createClient()).from("group_invites").delete().eq("group_id", groupId);
+  return error ? fail("invite revoke", error, message) : {};
 }
 
 export async function joinGroup(token: string, _: Result): Promise<Result> {

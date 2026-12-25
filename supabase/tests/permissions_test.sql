@@ -157,6 +157,55 @@ select pg_temp.ok((select count(*) = 1 from public.recipes), '退会した人の
 with d as (delete from public.group_members where user_id = '00000000-0000-4000-8000-00000000000a' returning 1)
   select pg_temp.ok(count(*) = 0, 'オーナーが抜けて管理者不在になる') from d;
 
+-- 除名と退会: 抜けると同時に招待がすべて消え、古い招待では戻れない
+select pg_temp.login('a');
+insert into ctx select 'club', public.create_group('クラブ');
+insert into ctx select 'club1', public.create_group_invite(pg_temp.get('club')::uuid);
+insert into ctx select 'club2', public.create_group_invite(pg_temp.get('club')::uuid);
+select pg_temp.login('b');
+select public.join_group(pg_temp.get('club1'));
+insert into public.recipe_groups (recipe_id, group_id) values (pg_temp.get('recipe_b')::uuid, pg_temp.get('club')::uuid);
+select pg_temp.login('c');
+select public.join_group(pg_temp.get('club1'));
+with d as (delete from public.group_invites returning 1)
+  select pg_temp.ok(count(*) = 0, 'メンバーが招待を消せる') from d;
+
+select pg_temp.login('a');
+delete from public.group_members where group_id = pg_temp.get('club')::uuid and user_id = '00000000-0000-4000-8000-00000000000b';
+select pg_temp.ok((select count(*) = 0 from public.group_invites where group_id = pg_temp.get('club')::uuid), '除名で招待がすべて消える');
+select pg_temp.ok((select count(*) > 0 from public.group_invites where group_id = pg_temp.get('friends')::uuid), 'ほかのグループの招待は消えない');
+select pg_temp.ok((select count(*) = 2 from public.group_members where group_id = pg_temp.get('club')::uuid), 'ほかのメンバーは残る');
+select pg_temp.ok((select count(*) = 0 from public.recipe_groups where group_id = pg_temp.get('club')::uuid), '除名した人のレシピは外れる');
+select pg_temp.login('b');
+select pg_temp.denied(format('select public.join_group(%L)', pg_temp.get('club1')), '除名された人が、参加に使った招待で戻れる');
+select pg_temp.denied(format('select public.join_group(%L)', pg_temp.get('club2')), '除名された人が、別の招待で戻れる');
+
+select pg_temp.login('a');
+insert into ctx select 'club3', public.create_group_invite(pg_temp.get('club')::uuid);
+select pg_temp.login('c');
+delete from public.group_members where group_id = pg_temp.get('club')::uuid and user_id = auth.uid();
+select pg_temp.denied(format('select public.join_group(%L)', pg_temp.get('club3')), '退会した人が古い招待で戻れる');
+
+-- オーナーが招待をすべて無効にする。新しい招待ならまた参加できる
+select pg_temp.login('a');
+insert into ctx select 'club4', public.create_group_invite(pg_temp.get('club')::uuid);
+delete from public.group_invites where group_id = pg_temp.get('club')::uuid;
+insert into ctx select 'club5', public.create_group_invite(pg_temp.get('club')::uuid);
+select pg_temp.login('b');
+select pg_temp.denied(format('select public.join_group(%L)', pg_temp.get('club4')), '無効にした招待で参加できる');
+select pg_temp.ok(public.join_group(pg_temp.get('club5')) is not null, '新しい招待なら、また参加できる');
+
+-- 共有は、RLSを通らない保存でも、レシピの持ち主がメンバーのときだけ
+reset role;
+select pg_temp.denied(format('insert into public.recipe_groups (recipe_id, group_id) values (%L, %L)',
+  pg_temp.get('recipe_c'), pg_temp.get('club')), 'メンバーでない人のレシピを共有できる');
+set local role authenticated;
+
+-- グループごと削除しても止まらない
+select pg_temp.login('a');
+delete from public.groups where id = pg_temp.get('club')::uuid;
+select pg_temp.ok((select count(*) = 0 from public.group_invites where group_id = pg_temp.get('club')::uuid), 'グループを削除すると招待も消える');
+
 -- ============ 上限 ============
 -- 1件の大きさ。ちょうどは保存でき、1文字でも超えると断る。["…"] の記号が4文字、[{"name": "…"}] が14文字
 select pg_temp.login('c');
