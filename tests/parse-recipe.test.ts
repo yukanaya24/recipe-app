@@ -78,6 +78,18 @@ it("タグはただの文字にする", () => {
     "煮物",
   );
 });
+it("「…」が長く続く材料でもすぐ終わる", () => {
+  const long = "…".repeat(1_000_000);
+  const start = performance.now();
+  const { ingredients } = parseRecipe(
+    page({ "@type": "Recipe", recipeIngredient: ["塩 少々", ...Array(150).fill("…".repeat(5000)), long] }),
+  );
+  const one = parseRecipe(page({ "@type": "Recipe", recipeIngredient: `${long}x` })).ingredients;
+  expect(performance.now() - start).toBeLessThan(2000);
+  expect(ingredients).toHaveLength(100);
+  expect(ingredients[0]).toEqual({ name: "塩", amount: "少々" });
+  expect(one).toEqual([{ name: "…".repeat(100), amount: "" }]);
+});
 it("分量と時間", () => {
   expect(splitIngredient("豚バラ肉 (薄切り) 200g")).toEqual({ name: "豚バラ肉 (薄切り)", amount: "200g" });
   expect(splitIngredient("砂糖 大さじ1と1/2")).toEqual({ name: "砂糖", amount: "大さじ1と1/2" });

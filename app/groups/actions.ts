@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { fail, LOGIN_AGAIN, type Result } from "@/lib/fail";
+import { fail, isLimit, LOGIN_AGAIN, type Result } from "@/lib/fail";
 import { color, groupName, id as idInput, inviteToken, mate } from "@/lib/input";
 import { createClient, getUserId } from "@/lib/supabase/server";
 
@@ -16,7 +16,14 @@ export async function createGroup(_: Result, form: FormData): Promise<Result> {
   if (!input.success) return { error: CHECK };
   const supabase = await createClient();
   const { data: id, error } = await supabase.rpc("create_group", { p_name: input.data.name });
-  if (error) return fail("group create", error, "グループをつくれませんでした。もう一度お試しください");
+  if (error)
+    return fail(
+      "group create",
+      error,
+      isLimit(error)
+        ? "つくれるグループは1人20個までです。使わないグループを削除してから、もう一度お試しください"
+        : "グループをつくれませんでした。もう一度お試しください",
+    );
   const { error: lookError } = await supabase
     .from("groups")
     .update({ mate: input.data.mate, color: input.data.color })
@@ -81,7 +88,14 @@ export async function createInvite(groupId: string): Promise<{ error: string } |
   const message = "招待リンクをつくれませんでした。もう一度お試しください";
   if (!idInput.safeParse(groupId).success) return { error: message };
   const { data, error } = await (await createClient()).rpc("create_group_invite", { p_group_id: groupId });
-  if (error) return fail("invite create", error, message);
+  if (error)
+    return fail(
+      "invite create",
+      error,
+      isLimit(error)
+        ? "使える招待リンクが30件あります。前につくったリンクを送るか、期限(7日)が切れてからお試しください"
+        : message,
+    );
   return { token: data as string };
 }
 

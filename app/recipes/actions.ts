@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { fail, LOGIN_AGAIN, type Result } from "@/lib/fail";
+import { fail, isLimit, LOGIN_AGAIN, type Result } from "@/lib/fail";
 import { id as idInput, type RecipeInput, recipeError, recipeInput } from "@/lib/input";
 import { isPhotoName, thumbPath } from "@/lib/photo";
 import { createClient, getUserId } from "@/lib/supabase/server";
@@ -40,7 +40,14 @@ export async function saveRecipe(
   )
     .select("id")
     .maybeSingle();
-  if (error) return fail("recipe save", error, "保存できませんでした。もう一度お試しください");
+  if (error)
+    return fail(
+      "recipe save",
+      error,
+      isLimit(error)
+        ? "レシピは1人1000件までです。使わないレシピを削除してから、もう一度保存してください"
+        : "保存できませんでした。もう一度お試しください",
+    );
   if (!data) return { error: GONE };
   revalidatePath("/", "layout");
   return { id: data.id as string, userId };

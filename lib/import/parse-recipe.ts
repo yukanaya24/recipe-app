@@ -120,10 +120,11 @@ export function parseRecipe(html: string): RecipeDraft {
     }
     if (recipe) break;
   }
+  // 長い文字列は splitIngredient の照合が極端に遅くなるため、数と長さを絞ってから渡す
   const ingredients = list(recipe?.recipeIngredient ?? recipe?.ingredients)
-    .map((x) => toText(x).replace(/\n/g, " "))
-    .filter(Boolean)
     .slice(0, 100)
+    .map((x) => toText(x).replace(/\n/g, " ").slice(0, 200))
+    .filter(Boolean)
     .map(splitIngredient);
   const steps = toSteps(recipe?.recipeInstructions)
     .slice(0, 100)

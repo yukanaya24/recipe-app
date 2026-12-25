@@ -22,6 +22,22 @@ begin
   begin execute q; exception when others then return; end;
   raise exception 'NG: %', label;
 end $$;
+-- 件数の上限(コード LIMIT)で断られることを確かめる。ほかの理由のエラーでは合格にしない
+create function pg_temp.limited(q text, label text) returns void language plpgsql as $$
+begin
+  begin execute q; exception when sqlstate 'LIMIT' then return; end;
+  raise exception 'NG: %', label;
+end $$;
+-- 決まった制約で断られることを確かめる
+create function pg_temp.violates(q text, con text, label text) returns void language plpgsql as $$
+declare c text;
+begin
+  begin execute q; exception when check_violation then
+    get stacked diagnostics c = constraint_name;
+    if c = con then return; end if;
+  end;
+  raise exception 'NG: %', label;
+end $$;
 create function pg_temp.get(key text) returns text language sql as $$ select v from ctx where k = key $$;
 
 set local role authenticated;
@@ -140,6 +156,75 @@ select pg_temp.login('a');
 select pg_temp.ok((select count(*) = 1 from public.recipes), '退会した人のレシピは見えない');
 with d as (delete from public.group_members where user_id = '00000000-0000-4000-8000-00000000000a' returning 1)
   select pg_temp.ok(count(*) = 0, 'オーナーが抜けて管理者不在になる') from d;
+
+-- ============ 上限 ============
+-- 1件の大きさ。ちょうどは保存でき、1文字でも超えると断る。["…"] の記号が4文字、[{"name": "…"}] が14文字
+select pg_temp.login('c');
+insert into public.recipes (title, ingredients, steps, source_url) values ('上限ちょうど',
+  jsonb_build_array(jsonb_build_object('name', repeat('あ', 40000 - 14))),
+  jsonb_build_array(repeat('あ', 450000 - 4)), 'https://' || repeat('a', 2000 - 8));
+select pg_temp.violates('insert into public.recipes (title, ingredients) values (''x'', jsonb_build_array(jsonb_build_object(''name'', repeat(''あ'', 40000 - 13))))', 'ingredients_size', '大きすぎる材料を保存できる');
+select pg_temp.violates('insert into public.recipes (title, steps) values (''x'', jsonb_build_array(repeat(''あ'', 450000 - 3)))', 'steps_size', '大きすぎる手順を保存できる');
+select pg_temp.violates('insert into public.recipes (title, source_url) values (''x'', ''https://'' || repeat(''a'', 2000 - 7))', 'source_url_size', '長すぎるURLを保存できる');
+select pg_temp.violates('update public.recipes set steps = jsonb_build_array(repeat(''あ'', 450000 - 3))', 'steps_size', '編集で大きすぎる手順にできる');
+-- 画面で許す最大。全部が「"」で、文字にすると2倍になっても保存できる
+insert into public.recipes (title, ingredients, steps) select '画面の最大',
+  jsonb_agg(jsonb_build_object('name', repeat('"', 100), 'amount', repeat('"', 50))),
+  jsonb_agg(repeat('"', 2000)) from generate_series(1, 100);
+
+-- レシピは1人1000件
+insert into public.recipes (title) select 'x' from generate_series(1, 1000 - (select count(*) from public.recipes where owner_id = auth.uid()));
+select pg_temp.ok((select count(*) = 1000 from public.recipes where owner_id = auth.uid()), 'レシピは1000件まで作れる');
+select pg_temp.limited('insert into public.recipes (title) values (''x'')', '1001件目のレシピを作れる');
+select pg_temp.login('b');
+insert into public.recipes (title) values ('ほかの人の上限には関係しない');
+select pg_temp.limited('insert into public.recipes (title) select ''x'' from generate_series(1, 1001)', 'まとめて送ると上限を超えられる');
+
+-- 作れるグループは1人20個
+select public.create_group('x') from generate_series(1, 20);
+select pg_temp.limited('select public.create_group(''x'')', '21個目のグループを作れる');
+select pg_temp.login('a');
+insert into ctx select 'invite3', public.create_group_invite(pg_temp.get('friends')::uuid);
+select pg_temp.login('b');
+select pg_temp.ok(public.join_group(pg_temp.get('invite3')) is not null, '20個作った人も、招待されたグループには入れる');
+
+-- 招待は1グループ30件。期限切れは数えない
+select pg_temp.login('a');
+select public.create_group_invite(pg_temp.get('family')::uuid) from generate_series(1, 30);
+select pg_temp.ok((select count(*) = 30 from public.group_invites where group_id = pg_temp.get('family')::uuid), '期限切れの招待は片付き、30件まで作れる');
+select pg_temp.limited(format('select public.create_group_invite(%L)', pg_temp.get('family')), '31件目の招待を作れる');
+select pg_temp.ok(public.create_group_invite(pg_temp.get('friends')::uuid) is not null, '別のグループの招待は作れる');
+reset role;
+update public.group_invites set expires_at = now() - interval '1 minute' where group_id = pg_temp.get('family')::uuid;
+set local role authenticated;
+select pg_temp.login('a');
+select pg_temp.ok(public.create_group_invite(pg_temp.get('family')::uuid) is not null, '期限が切れたらまた作れる');
+
+-- 写真: 自分のレシピのフォルダに、決まった形の名前だけ
+select pg_temp.login('c');
+insert into ctx select 'dir_c', '00000000-0000-4000-8000-00000000000c/' || pg_temp.get('recipe_c') || '/';
+insert into storage.objects (bucket_id, name) values
+  ('recipe-images', pg_temp.get('dir_c') || '00000000-0000-4000-8000-0000000000aa.jpg'),
+  ('recipe-images', pg_temp.get('dir_c') || '00000000-0000-4000-8000-0000000000aa-s.jpg');
+select pg_temp.denied(format('insert into storage.objects (bucket_id, name) values (''recipe-images'', %L)', path), 'この名前で写真を保存できる: ' || path)
+from (select pg_temp.get('dir_c') as d, '00000000-0000-4000-8000-0000000000bb' as n) v,
+  lateral unnest(array[
+    d || 'x.jpg', d || n || '.png', d || n || '-l.jpg', d || n || '.jpg.html', d || upper(n) || '.jpg', d || n || E'.jpg\n',
+    d || 'sub/' || n || '.jpg', d || '../' || n || '.jpg',
+    '00000000-0000-4000-8000-00000000000c/' || n || '.jpg',
+    '00000000-0000-4000-8000-00000000000c/' || n || '/' || n || '.jpg',
+    '00000000-0000-4000-8000-00000000000c/' || pg_temp.get('recipe') || '/' || n || '.jpg',
+    '00000000-0000-4000-8000-00000000000a/' || pg_temp.get('recipe') || '/' || n || '.jpg']) as path;
+
+-- 写真は1人2200ファイル
+insert into storage.objects (bucket_id, name)
+  select 'recipe-images', pg_temp.get('dir_c') || gen_random_uuid() || '.jpg' from generate_series(1, 2198);
+select pg_temp.ok((select count(*) = 2200 from storage.objects where bucket_id = 'recipe-images'
+  and starts_with(name, pg_temp.get('dir_c'))), '写真は2200ファイルまで保存できる');
+select pg_temp.denied(format('insert into storage.objects (bucket_id, name) values (''recipe-images'', %L)',
+  pg_temp.get('dir_c') || gen_random_uuid() || '.jpg'), '2201ファイル目の写真を保存できる');
+select pg_temp.login('a');
+insert into storage.objects (bucket_id, name) values ('recipe-images', replace(pg_temp.get('img'), '.jpg', '-s.jpg'));
 
 reset role;
 select '全項目OK' as result;
