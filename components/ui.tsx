@@ -56,9 +56,16 @@ export function StepNumber({ index }: { index: number }) {
   );
 }
 
+/** 一覧へ戻るときは、すぐ開けるように中身まで先に読んでおく */
+const isList = (href: string) => href === "/recipes" || href === "/groups";
+
 export function BackLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <Link href={href} className="inline-flex min-h-12 items-center gap-1.5 font-display text-[16px]">
+    <Link
+      href={href}
+      prefetch={isList(href) || undefined}
+      className="inline-flex min-h-12 items-center gap-1.5 font-display text-[16px]"
+    >
       <svg aria-hidden="true" width="11" height="18" viewBox="0 0 11 18" fill="none">
         <path
           d="M9 2L2 9l7 7"
